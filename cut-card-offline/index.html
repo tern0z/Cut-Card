@@ -1963,12 +1963,16 @@ class Shoe {
     let id = 0;
     for (let d = 0; d < decks; d++) for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) this.cards.push({ r, s, v: Math.min(r, 10), id: id++ });
     shuffle(this.cards);
+    // The burned card goes to the bottom of the shoe, unseen. It is dealt only if the shoe runs out in the middle
+    // of a round, so the shoe is truly out of cards before the discards are shuffled, and the cards you have not
+    // seen are always the cards in the shoe and the dealer's face-down card.
+    this.burned = burn ? 1 : 0;
+    if (burn) this.cards.push(this.cards.shift());
     this.nextId = id;
     this.total = this.cards.length;
     this.cutCards = Math.round(cutDecks * 52);
-    this.cutPos = this.total - this.cutCards;
-    this.pos = burn ? 1 : 0;
-    this.burned = burn ? 1 : 0;
+    this.cutPos = this.total - this.cutCards - this.burned;   // as many cards before the cut card as with the burned card on top
+    this.pos = 0;
     this.cutOut = false;
     this.exhausted = false;
   }
@@ -2259,10 +2263,11 @@ const hintOn = () => settings.hint && tableMode !== 'test';
 const fbShown = () => tableMode === 'review' || (tableMode !== 'test' && settings.feedback !== 'off' && countVisible);
 
 // ---------- dealing ----------
-// A deep cut card and many hands can empty the shoe in the middle of a round. As in a casino, the dealer then
-// shuffles the discards and finishes the round from them, leaving the cards on the table where they are. The
-// discards are the cards you have already counted, so the count starts again from the cards on the table (it is
-// minus your count before the round, since a whole shoe counts to zero).
+// A deep cut card and many hands can empty the shoe in the middle of a round. Once it is truly out of cards, the
+// burned card at the bottom included, the dealer shuffles the discards as in a casino and finishes the round from
+// them, leaving the cards on the table where they are. The discards are the cards you have already counted, so the
+// count starts again from the cards on the table (it is minus your count before the round, since a whole shoe
+// counts to zero).
 function drawCard() {
   if (shoe.pos >= shoe.cards.length && round && shoe.roundStart !== undefined) reshuffleDiscards();
   return shoe.draw();
@@ -3178,7 +3183,8 @@ function renderCount() {
   $('tcVal').textContent = show ? sgn(tcIntOf(t)) : '••';
   $('tcExact').textContent = show ? sgnf(t, 1) : '';
   const dv = decksForTC();
-  $('decksVal').textContent = !show ? '••' : settings.deckFmt === 'fraction' ? decksFrac(dv)
+  // as cards of 52, exact: the cards you have not seen, down to 0 (the true count never divides by less than a card)
+  $('decksVal').textContent = !show ? '••' : settings.deckFmt === 'fraction' ? decksFrac(settings.deckEst === 'exact' ? Math.max(0, shoe.total - count.n) / 52 : dv)
     : settings.deckEst === 'exact' ? dv.toFixed(1) : String(+dv.toFixed(2));
   const edge = edgeFor(t, decksLeft()), eb = $('edgeVal');
   eb.textContent = show ? pct(edge, 1) : '••';
@@ -3210,7 +3216,7 @@ function renderShoe() {
   $('shoeStack').style.height = ((shoe.undealt / shoe.total) * H).toFixed(1) + 'px';
   const cm = $('cutMark');
   if (shoe.cutOut) cm.style.display = 'none';
-  else { cm.style.display = ''; cm.style.bottom = (3 + (shoe.cutCards / shoe.total) * H).toFixed(1) + 'px'; }
+  else { cm.style.display = ''; cm.style.bottom = (3 + ((shoe.total - shoe.cutPos) / shoe.total) * H).toFixed(1) + 'px'; }
   let tag = $('shoeBox').querySelector('.cutout');
   if (shoe.cutOut && !tag) { tag = document.createElement('span'); tag.className = 'cutout'; tag.textContent = 'CUT CARD'; $('shoeBox').appendChild(tag); }
   if (!shoe.cutOut && tag) tag.remove();
@@ -4322,7 +4328,7 @@ const SCHEMA = [
     { key: 'doubleOn', label: 'Double on', type: 'seg', opts: [['any', 'Any two cards'], ['9-11', '9–11'], ['10-11', '10–11']] },
     { key: 'bjPays', label: 'Blackjack pays', type: 'seg', opts: [[1.5, '3:2'], [1.2, '6:5']] },
     { key: 'cutDecks', label: 'Cut card', type: 'range' },
-    { key: 'burn', label: 'Burn a card after each shuffle', type: 'toggle' },
+    { key: 'burn', label: 'Burn a card after each shuffle', type: 'toggle', sub: 'The burned card goes to the bottom of the shoe, unseen. It is dealt only if the shoe runs out in the middle of a round' },
   ]],
   ['Counting', [
     { key: 'tcMode', label: 'True count rounding', type: 'seg', opts: [['floor', 'Floor'], ['truncate', 'Truncate'], ['round', 'Round']], sub: 'Floor: +2.9 is +2 and −0.4 is −1' },
