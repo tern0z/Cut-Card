@@ -2272,10 +2272,14 @@ let review = null;        // review mode: the scenario being dealt and the score
 const autoBetOn = () => settings.betMode === 'auto' && (tableMode === 'play' || tableMode === 'random');
 // The hands you bet on this round. Review hands are dealt to one.
 const spotsNow = () => (settings.multiHands && tableMode !== 'review' ? spots : 1);
-// A side bet goes out with this round: your choice, or with auto bets, from its index on.
-const sideWanted = (id) => (autoBetOn() ? sideIndex(id) !== null && tcNow() >= sideIndex(id) : !!sideOn[id]);
+// A side bet goes out with this round: your choice, or with auto bets, from its index on unless you changed it
+// this round.
+let sideSet = {};
+const sideWanted = (id) => (autoBetOn() ? (id in sideSet ? sideSet[id] : sideIndex(id) !== null && tcNow() >= sideIndex(id)) : !!sideOn[id]);
 const sidesNow = () => (tableMode === 'review' ? [] : SIDE_IDS.filter((id) => sideOnTable(id) && sideWanted(id)));
-function followRamp(k) { bet = rampBet(k); spots = rampSpots(k); }
+// The bet, hands and side bets your bet table calls for at true count k. With auto bets each round starts here,
+// and you can change them before the deal.
+function followRamp(k) { bet = rampBet(k); spots = rampSpots(k); sideSet = {}; }
 const hintOn = () => settings.hint && tableMode !== 'test';
 // Playing feedback shows only while the count is showing (review always shows it; a test never does).
 const fbShown = () => tableMode === 'review' || (tableMode !== 'test' && settings.feedback !== 'off' && countVisible);
@@ -3134,7 +3138,8 @@ async function mainLoop() {
     await afterRound();
   }
 }
-const betLocked = () => autoBetOn() || tableMode === 'review';
+// Review hands are dealt at a fixed bet. Auto bets only set where each round starts, so you can still change them.
+const betLocked = () => tableMode === 'review';
 function onDeal() {
   if (modal || screen !== 'table' || !(phase === 'bet' || phase === 'settled')) return;
   if (tableMode === 'play') { store.set('bet', bet); store.set('spots', spots); }
@@ -3153,8 +3158,8 @@ function addChip(v) {
 function clearBet() { if (!(phase === 'bet' || phase === 'settled') || betLocked()) return; bet = 0; renderTable(); renderDock(); }
 function toggleSide(id) {
   if (!(phase === 'bet' || phase === 'settled') || betLocked() || !sideOnTable(id)) return;
-  sideOn[id] = !sideOn[id];
-  store.set('sideOn', sideOn);
+  if (autoBetOn()) sideSet[id] = !sideWanted(id);   // this round only: the next one follows the index again
+  else { sideOn[id] = !sideOn[id]; store.set('sideOn', sideOn); }
   renderTable(); renderDock();
 }
 function setSpots(n) {
@@ -3525,7 +3530,7 @@ function renderMsg() {
     h += `<button type="button" class="fbtn" data-review="1">${bad ? `Review this hand · ${bad} misplay${bad === 1 ? '' : 's'}` : 'Review this hand'}</button>`;
   }
   if (!h && (phase === 'bet' || phase === 'settled')) {
-    h = `<div class="hintline">${tableMode === 'review' ? 'Deal the next review hand.' : autoBetOn() ? 'Bets follow your bet table. Press Deal.'
+    h = `<div class="hintline">${tableMode === 'review' ? 'Deal the next review hand.' : autoBetOn() ? 'Bets follow your bet table. Change this round’s bet if you like, then Deal.'
       : settings.multiHands ? 'Tap chips to set your bet per hand, pick how many hands, then Deal.' : 'Tap chips to set your bet, then Deal. Clear the bet to sit out a round.'}</div>`;
   }
   if (el.innerHTML !== h) el.innerHTML = h;
@@ -4373,7 +4378,7 @@ const SCHEMA = [
     { key: 'pauseOnMistake', label: 'Stop and explain each mistake', type: 'toggle' },
   ]],
   ['Betting', [
-    { key: 'betMode', label: 'Bet sizing', type: 'seg', opts: [['manual', 'I place bets'], ['auto', 'Follow my ramp']], sub: 'Auto bets reveal the count, so use manual bets when the count is hidden' },
+    { key: 'betMode', label: 'Bet sizing', type: 'seg', opts: [['manual', 'I place bets'], ['auto', 'Follow my ramp']], sub: 'Follow my ramp starts each round at your bet table’s bet, and you can still change it before the deal. Auto bets reveal the count, so use manual bets when the count is hidden' },
     { key: 'unit', label: 'Betting unit', type: 'seg', opts: [[5, '$5'], [10, '$10'], [25, '$25'], [50, '$50'], [100, '$100']], sub: 'Changing the unit rescales your bet table' },
     { key: 'multiHands', label: 'Play more than one hand', type: 'toggle', sub: `Up to ${MAX_SPOTS} hands a round. Set how many at each true count in the bet table` },
     { key: 'rampBets', label: 'Bet at each true count', type: 'rampTable',
